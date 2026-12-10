@@ -1,0 +1,110 @@
+name: Build Prily Toys LIVE APK v2.12
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Prily_Toys_LIVE_v2.12.zip'
+      - 'google-services.json'
+      - '.github/workflows/main_v212.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK" ]; then
+            echo "::error::Android SDK tidak ditemukan: $SDK"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          if [ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+            echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          elif ! command -v sdkmanager >/dev/null 2>&1; then
+            echo "::error::sdkmanager tidak ditemukan pada runner"
+            exit 1
+          fi
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Accept Android SDK licenses and install packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Extract and validate v2.12 project
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="Prily_Toys_LIVE_v2.12.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "::error::File $ZIP_FILE tidak ditemukan di root repository."
+            exit 1
+          fi
+          if [ ! -f "google-services.json" ]; then
+            echo "::error::google-services.json tidak ditemukan di root repository."
+            exit 1
+          fi
+          mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
+          SETTINGS_FILE="$(find extracted -type f -name settings.gradle.kts -print -quit)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "::error::settings.gradle.kts tidak ditemukan di dalam ZIP."
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] || [ ! -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml" ]; then
+            echo "::error::Struktur proyek Android tidak lengkap."
+            exit 1
+          fi
+          cp google-services.json "$PROJECT_DIR/app/google-services.json"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "sdk.dir=$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
+          echo "Proyek v2.12 siap dibangun: $PROJECT_DIR"
+
+      - name: Build debug APK
+        run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
+
+      - name: Verify APK output
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$APK" ]; then
+            echo "::error::APK tidak ditemukan atau kosong: $APK"
+            exit 1
+          fi
+          ls -lh "$APK"
+
+      - name: Upload APK v2.12
+        uses: actions/upload-artifact@v4
+        with:
+          name: Prily-Toys-LIVE-v2.12-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
