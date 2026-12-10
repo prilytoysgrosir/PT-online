@@ -24,8 +24,9 @@ jobs:
         run: |
           set -euo pipefail
           unzip -q Prily_Toys_LIVE_v2.4.zip -d extracted
-          PROJECT_DIR="$(find extracted -name settings.gradle.kts -printf '%h\\n' | head -n 1)"
-          test -n "$PROJECT_DIR"
+          SETTINGS_FILE="$(find extracted -name settings.gradle.kts -print -quit)"
+          test -n "$SETTINGS_FILE"
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > "$PROJECT_DIR/local.properties"
       - name: Build APK
